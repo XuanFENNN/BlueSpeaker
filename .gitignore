@@ -1,0 +1,14 @@
+/build/
+/dist/*
+!/dist/使用说明.txt
+/BlueSpeaker.zip
+/.vs/
+/.vscode/
+*.user
+*.suo
+*.pdb
+*.exe
+*.dll
+*.log
+Thumbs.db
+Desktop.ini

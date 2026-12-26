@@ -1,0 +1,59 @@
+# BlueSpeaker 蓝牙音箱
+
+在手机上选中电脑，把音乐、播客和视频的声音送到 Windows 的扬声器或耳机。配对后可以直接从手机连接，电脑端无需再点「连接」。
+
+**[下载 Windows x64 免安装包](https://github.com/XuanFENNN/BlueSpeaker/releases/latest/download/BlueSpeaker.zip)** · [版本记录](https://github.com/XuanFENNN/BlueSpeaker/releases) · [使用说明](dist/使用说明.txt)
+
+BlueSpeaker turns a Windows PC into a Bluetooth A2DP receiver. Pair from your phone and route media to the PC’s default audio output. No companion app is required.
+
+## 如何连接
+
+1. 解压下载包，双击 `BlueSpeaker.exe`。右上角显示「可被搜索」后，在手机蓝牙列表里选择窗口中间的电脑名称。
+2. 首次配对时，核对手机与 Windows 上的配对码并确认。若电脑没有弹出提示，请查看 Windows 通知中心。
+3. 在手机上播放音频。窗口显示「音频已连接」后，声音会从电脑的默认输出设备播放。点击「声音输出」可以切换扬声器或耳机。
+
+<p align="center">
+  <img src="docs/quickstart.png" alt="BlueSpeaker 等待手机连接的窗口，示例电脑名为 Studio-PC" width="420">
+</p>
+
+## 常用设置
+
+| 选项 | 用途 |
+| --- | --- |
+| 允许手机搜索并自动接收 | 默认开启。附近设备可以搜索到本机，已配对设备可从手机端连接。 |
+| 启动时连接上次设备 | 可选。打开软件时由电脑主动连接上次使用的设备。 |
+| 最小化 | 隐藏到系统托盘并继续接收。点击托盘图标或再次运行程序即可还原。 |
+| 退出 | 释放音频连接和软件申请的蓝牙可发现状态。 |
+
+## 兼容性与排障
+
+- 需要 64 位 Windows 10 版本 2004 或更高版本，或 Windows 11，以及支持经典蓝牙的适配器。发送设备需要支持 A2DP 音频发送。
+- 电脑在手机上可能仍显示为电脑图标。已配对的设备通常出现在「已配对设备」列表里。
+- 已连接但没有声音时，检查手机的媒体输出、媒体音频开关、两端音量及电脑默认输出。若播放器暂停，请从手机恢复播放。
+- 仅接收媒体音频。蓝牙存在延迟，通话和麦克风不在支持范围内。
+
+软件将选项和上次连接的设备标识保存在 `%LOCALAPPDATA%\BlueSpeaker\settings.txt`。不录制音频，不设置开机自启。
+
+## 从源码构建
+
+在 64 位 Windows 上使用 PowerShell，进入仓库根目录。构建脚本使用系统自带的 .NET Framework 4.8 C# 编译器、WPF 和 Windows 元数据，无需安装额外的 .NET SDK 或还原 NuGet 包。
+
+```powershell
+.\build.ps1
+```
+
+生成的可执行文件位于 `dist\BlueSpeaker.exe`。如需在程序运行时验证独立构建并生成免安装包，可执行以下命令。
+
+```powershell
+.\build.ps1 -Stage -Test -Pack
+```
+
+`-Stage` 将可执行文件输出到 `build`。测试涵盖连接、断线重连、设备切换和异常恢复，并在本机验证窗口、托盘和蓝牙状态。硬件测试要求开启经典蓝牙，会短暂申请可发现状态。测试不会主动连接真实手机。`-Pack` 在项目根目录生成包含程序、使用说明和许可的 `BlueSpeaker.zip`。
+
+接收功能使用 Windows 的 [AudioPlaybackConnection](https://learn.microsoft.com/en-us/windows/apps/develop/media-playback/enable-remote-audio-playback) 和 [BluetoothEnableDiscovery](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/nf-bluetoothapis-bluetoothenablediscovery)。
+
+## 许可
+
+Copyright © 2026 XuanFENNN
+
+本项目采用 [MIT + No Capture License 1.1](LICENSE)（`LicenseRef-MITNC-1.1`）。这是带有特定排除条款的源码可用许可。使用、修改和分发前请阅读完整条款。[许可上游项目](https://github.com/the-shop/mitnc/tree/v1.1)
