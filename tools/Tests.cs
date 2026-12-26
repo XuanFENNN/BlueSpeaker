@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 using BlueSpeaker;
 using System.IO;
 using System.Collections.Generic;
+using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
 
 class StubLink : ILink {
     public bool IsOpen, Closed, FailStart;
@@ -27,6 +29,67 @@ class StubLink : ILink {
 }
 
 class Tests {
+    static bool HasColor(Drawing.Bitmap bitmap, Drawing.Rectangle area, int rgb) {
+        for (int y=area.Top; y<area.Bottom; y++)
+            for (int x=area.Left; x<area.Right; x++)
+                if ((bitmap.GetPixel(x,y).ToArgb() & 0xffffff)==rgb) return true;
+        return false;
+    }
+    static void TestTray(PanelWindow panel) {
+        var menu=panel.TrayMenu as TrayMenu;
+        if (Forms.SystemInformation.HighContrast) {
+            Verify(menu==null,"honor Windows high contrast");
+            return;
+        }
+        Verify(menu!=null && !menu.ShowImageMargin,"custom tray renderer replaces default icon gutter");
+        var area=Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
+        var anchor=new Drawing.Point(area.Right-40,area.Bottom-6);
+        var initial=menu.Size;
+        try {
+            menu.Opacity=0;
+            menu.Show(anchor,Forms.ToolStripDropDownDirection.AboveLeft);
+            var first=menu.Bounds;
+            Verify(initial==menu.Size && area.Contains(first),"tray menu pre-sized and inside work area");
+            menu.Close();
+            menu.Show(anchor,Forms.ToolStripDropDownDirection.AboveLeft);
+            Verify(menu.Bounds==first,"identical first and subsequent opening positions");
+            Verify(((Forms.ToolStripMenuItem)menu.Items[3]).Checked &&
+                !((Forms.ToolStripMenuItem)menu.Items[4]).Checked &&
+                ((Forms.ToolStripMenuItem)menu.Items["CloseToTray"]).Checked &&
+                !menu.Items[7].Enabled,"tray checks and disconnect state reflect actual options");
+            foreach (float scale in new[]{1f,1.25f,1.5f,1.75f,2f}) {
+                menu.ApplyScale(scale);
+                menu.PerformLayout();
+                var exit=menu.Items["Exit"];
+                exit.Select();
+                int bottom=0;
+                foreach (Forms.ToolStripItem item in menu.Items) {
+                    var bounds=item.Bounds;
+                    if (!menu.ClientRectangle.Contains(bounds) || bounds.Top < bottom)
+                        throw new Exception("Overlapping or clipped tray items at scale "+scale);
+                    bottom=bounds.Bottom;
+                    if (item is Forms.ToolStripSeparator) continue;
+                    int textWidth=Forms.TextRenderer.MeasureText(item.Text,item.Font,
+                        new Drawing.Size(int.MaxValue,int.MaxValue),Forms.TextFormatFlags.NoPadding).Width;
+                    if (textWidth > bounds.Width-54*scale ||
+                        menu.GetItemAt(bounds.Left+bounds.Width/2,bounds.Top+bounds.Height/2)!=item)
+                        throw new Exception("Tray text or hit target at scale "+scale);
+                }
+                using(var bitmap=new Drawing.Bitmap(menu.Width,menu.Height)) {
+                    menu.DrawToBitmap(bitmap,menu.ClientRectangle);
+                    Verify(!menu.Region.IsVisible(0,0) && menu.Region.IsVisible(menu.Width/2,menu.Height/2) &&
+                        exit.Bounds.Left==menu.Width-exit.Bounds.Right && exit.Font.Bold &&
+                        HasColor(bitmap,exit.Bounds,0x323a64) && HasColor(bitmap,exit.Bounds,0xb4c1ff) &&
+                        HasColor(bitmap,menu.Items[3].Bounds,0x80e8c4) && !HasColor(bitmap,menu.Items[4].Bounds,0x80e8c4),
+                        "rounded menu, checkmarks and focus colors at "+(scale*100)+"%");
+                }
+            }
+        } finally {
+            menu.Close();
+            menu.Opacity=1;
+            menu.PrepareForTray();
+        }
+    }
     static void TestShortcut(string folder, LoginShortcut login) {
         Verify(!LoginShortcut.IsTrayLaunch(new string[0]),"manual launch shows panel");
         Verify(LoginShortcut.IsTrayLaunch(new[]{"--tray"}),"startup argument selects tray");
@@ -215,6 +278,7 @@ class Tests {
                     Verify(closeToggle.IsChecked==true,"close to tray enabled by default");
                     Verify(w.FindName("Guide") is Button && ui.TrayMenu.Items[1].Text=="连接指南",
                         "connection guide accessible from app and tray");
+                    TestTray(ui);
                     // Only sample device labels may appear in the public documentation.
                     ((TextBlock)w.FindName("Computer")).Text="Studio-PC";
                     ((TextBlock)w.FindName("Output")).Text="扬声器 (High Definition Audio)";

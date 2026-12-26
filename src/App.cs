@@ -17,7 +17,7 @@ using Shape = System.Windows.Shapes.Path;
 
 [assembly: AssemblyTitle("蓝牙音箱")]
 [assembly: AssemblyProduct("BlueSpeaker")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 namespace BlueSpeaker
 {
     static class Program
@@ -262,7 +262,8 @@ namespace BlueSpeaker
             }
         }
         void SetupTray() {
-            var menu = new Forms.ContextMenuStrip();
+            Forms.ContextMenuStrip menu = Forms.SystemInformation.HighContrast
+                ? new Forms.ContextMenuStrip() : new TrayMenu();
             menu.Items.Add("显示蓝牙音箱", null, (s,e) => Restore());
             menu.Items.Add("连接指南", null, (s,e) => ShowGuide());
             menu.Items.Add(new Forms.ToolStripSeparator());
@@ -285,9 +286,15 @@ namespace BlueSpeaker
                 autoItem.Checked = automatic.IsChecked == true;
                 closeItem.Checked = closeToTray.IsChecked == true;
             };
+            var styled = menu as TrayMenu;
+            // NotifyIcon calculates the anchor before it fires Opening.
+            if (styled != null) styled.PrepareForTray();
             tray = new Forms.NotifyIcon {
                 Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
                 ContextMenuStrip = menu, Text = "蓝牙音箱", Visible = true
+            };
+            if (styled != null) tray.MouseDown += (s,e) => {
+                if (e.Button == Forms.MouseButtons.Right) styled.PrepareForTray();
             };
             tray.MouseClick += (s,e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
         }

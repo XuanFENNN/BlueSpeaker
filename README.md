@@ -24,6 +24,12 @@ BlueSpeaker turns a Windows PC into a Bluetooth A2DP receiver. Pair from your ph
 
 **点 × 后软件仍在运行。** 右键任务栏时钟旁的蓝紫色波形图标，选择「退出」即可完全关闭。找不到图标时，点小箭头展开隐藏图标。[查看托盘示意图](docs/guide.md#tray)
 
+<p align="center">
+  <img src="docs/tray-menu.png" alt="托盘右键菜单，已启用的选项带绿色对勾，鼠标停留在退出上时显示紫色高亮" width="326">
+</p>
+
+菜单中的对勾表示当前已启用的选项。没有设备连接时，「断开当前设备」会变灰。启用 Windows 高对比度主题时，程序保留系统菜单样式。
+
 要让电脑登录后自动接收音频，请勾选窗口右下角的 **开机自启动**，并保留「允许手机搜索并自动接收」。登录 Windows 后软件会直接进入系统托盘，不弹出主窗口。点击托盘图标或双击程序即可打开窗口。
 
 | 选项 | 用途 |
