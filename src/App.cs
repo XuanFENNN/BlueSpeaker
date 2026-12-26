@@ -17,7 +17,7 @@ using Shape = System.Windows.Shapes.Path;
 
 [assembly: AssemblyTitle("蓝牙音箱")]
 [assembly: AssemblyProduct("BlueSpeaker")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 namespace BlueSpeaker
 {
     static class Program
@@ -43,6 +43,7 @@ namespace BlueSpeaker
                     app.MainWindow = ui.Window;
                     app.ShutdownMode = ShutdownMode.OnMainWindowClose;
                     app.Startup += (sender, e) => ui.Start(trayOnly);
+                    app.SessionEnding += (sender, e) => ui.AllowExit();
                     var registration = ThreadPool.RegisterWaitForSingleObject(signal, (o,timeout) =>
                         ui.Window.Dispatcher.BeginInvoke(new Action(ui.Restore)), null, Timeout.Infinite, false);
                     try { app.Run(); }
@@ -91,18 +92,21 @@ namespace BlueSpeaker
         internal readonly Speaker Sink;
         internal readonly BluetoothVisibility Discovery = new BluetoothVisibility();
         readonly DispatcherTimer timer = new DispatcherTimer();
-        readonly CheckBox automatic, startup, atLogin;
+        readonly CheckBox automatic, startup, atLogin, closeToTray;
         readonly LoginShortcut login;
         readonly bool usePreferences, allowAudio;
         Forms.NotifyIcon tray;
-        bool closing;
+        bool closing, exitRequested;
         string last, pending;
-        readonly string preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BlueSpeaker", "settings.txt");
+        readonly string preferences;
         T Find<T>(string name) where T:FrameworkElement { return (T)Window.FindName(name); }
         static Brush ColorBrush(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
 
-        public PanelWindow(bool usePreferences = true, bool allowAudio = true, LoginShortcut login = null)
+        public PanelWindow(bool usePreferences = true, bool allowAudio = true, LoginShortcut login = null,
+            string preferencesFile = null, Func<string,ILink> linkFactory = null)
         {
+            preferences = preferencesFile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "BlueSpeaker", "settings.txt");
             this.login = login ?? new LoginShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup,
                 Environment.SpecialFolderOption.DoNotVerify), Assembly.GetExecutingAssembly().Location);
             this.usePreferences = usePreferences;
@@ -111,13 +115,16 @@ namespace BlueSpeaker
                 Window = (Window)XamlReader.Load(input);
             if (SystemParameters.WorkArea.Height < Window.Height)
             {
+                double ratio = Window.Width / Window.Height;
                 Window.Height = SystemParameters.WorkArea.Height - 8;
-                Window.Width = Math.Ceiling(Window.Height * 508 / 626);
+                Window.Width = Math.Ceiling(Window.Height * ratio);
             }
             DrawWaves();
             automatic = Find<CheckBox>("Auto");
             startup = Find<CheckBox>("Startup");
             atLogin = Find<CheckBox>("AtLogin");
+            closeToTray = Find<CheckBox>("CloseToTray");
+            closeToTray.IsChecked = true;
             atLogin.Click += delegate { SetLogin(atLogin.IsChecked == true); };
             RefreshLogin();
             automatic.IsChecked = true;
@@ -126,17 +133,21 @@ namespace BlueSpeaker
                     var data = File.ReadAllLines(preferences);
                     startup.IsChecked = data.Length > 0 && data[0] == "1";
                     if (data.Length > 2) automatic.IsChecked = data[2] != "0";
+                    if (data.Length > 3) closeToTray.IsChecked = data[3] != "0";
                     if (data.Length > 1) last = data[1];
                     if (startup.IsChecked == true) pending = last;
                 }
             } catch (IOException) {} catch (UnauthorizedAccessException) {}
             startup.Click += delegate { pending = null; Save(); };
             automatic.Click += delegate { ToggleAutomatic(automatic.IsChecked == true); };
+            closeToTray.Click += delegate { SetCloseMode(closeToTray.IsChecked == true, true); };
+            SetCloseMode(closeToTray.IsChecked == true, false);
             Find<Grid>("Header").MouseLeftButtonDown += delegate {
                 if (Mouse.LeftButton == MouseButtonState.Pressed) Window.DragMove();
             };
             Find<Button>("Minimize").Click += delegate { Window.WindowState = WindowState.Minimized; };
             Find<Button>("Quit").Click += delegate { Window.Close(); };
+            Find<Button>("Guide").Click += delegate { ShowGuide(); };
             Find<Button>("Pair").Click += delegate { Settings("bluetooth"); };
             Find<Button>("RadioButton").Click += delegate { Settings("bluetooth"); };
             Find<Button>("Sound").Click += delegate { Settings("sound"); };
@@ -144,7 +155,7 @@ namespace BlueSpeaker
                 if (Devices.Available) Devices.Refresh();
                 await Devices.Check();
             };
-            Sink = new Speaker(() => new Receiver(id => new BluetoothLink(id),
+            Sink = new Speaker(() => new Receiver(linkFactory ?? (id => new BluetoothLink(id)),
                 action => Window.Dispatcher.BeginInvoke(action)), () => DateTime.UtcNow);
             Devices.Changed += OnDevices;
             Sink.Changed += delegate {
@@ -169,6 +180,11 @@ namespace BlueSpeaker
             Window.StateChanged += delegate {
                 if (Window.WindowState == WindowState.Minimized && tray != null) Window.Hide();
             };
+            Window.Closing += (sender, e) => {
+                if (exitRequested || closeToTray.IsChecked != true || !TrayVisible) return;
+                e.Cancel = true;
+                Window.Hide();
+            };
             Window.Closed += delegate {
                 closing = true;
                 timer.Stop();
@@ -180,6 +196,32 @@ namespace BlueSpeaker
             Render();
         }
         internal bool TrayVisible { get { return tray != null && tray.Visible; } }
+        internal Forms.ContextMenuStrip TrayMenu { get { return tray.ContextMenuStrip; } }
+        internal void AllowExit() { exitRequested = true; }
+        internal void Exit() {
+            if (closing) return;
+            AllowExit();
+            Window.Close();
+        }
+        void SetCloseMode(bool toTray, bool persist) {
+            closeToTray.IsChecked = toTray;
+            var button = Find<Button>("Quit");
+            button.ToolTip = toTray ? "隐藏到托盘，右键托盘图标可退出" : "退出并停止接收";
+            System.Windows.Automation.AutomationProperties.SetName(button,
+                toTray ? "最小化到系统托盘" : "退出蓝牙音箱");
+            if (persist) Save();
+        }
+        internal static string GuidePath {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "连接指南.html"); }
+        }
+        void ShowGuide() {
+            string target = File.Exists(GuidePath) ? GuidePath :
+                "https://github.com/XuanFENNN/BlueSpeaker/blob/main/docs/guide.md";
+            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+            catch (Exception) {
+                MessageBox.Show("请用浏览器打开以下地址或文件。\n" + target, "蓝牙音箱 · 连接指南");
+            }
+        }
         // Start receiving even when WPF never creates a main window handle.
         internal async void Start(bool trayOnly) {
             if (closing || tray != null) return;
@@ -214,7 +256,7 @@ namespace BlueSpeaker
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(preferences));
                 File.WriteAllLines(preferences, new[] { startup.IsChecked == true ? "1" : "0", last ?? "",
-                    automatic.IsChecked == true ? "1" : "0" });
+                    automatic.IsChecked == true ? "1" : "0", closeToTray.IsChecked == true ? "1" : "0" });
             } catch (Exception) {
                 if (Window.IsVisible) MessageBox.Show(Window, "无法保存偏好，本次连接仍可使用。", "蓝牙音箱");
             }
@@ -222,19 +264,26 @@ namespace BlueSpeaker
         void SetupTray() {
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("显示蓝牙音箱", null, (s,e) => Restore());
+            menu.Items.Add("连接指南", null, (s,e) => ShowGuide());
+            menu.Items.Add(new Forms.ToolStripSeparator());
             var autoItem = new Forms.ToolStripMenuItem("允许手机搜索并自动接收");
             autoItem.Click += (s,e) => ToggleAutomatic(automatic.IsChecked != true);
             menu.Items.Add(autoItem);
             var loginItem = new Forms.ToolStripMenuItem("开机自启动");
             loginItem.Click += (s,e) => SetLogin(!loginItem.Checked);
             menu.Items.Add(loginItem);
+            var closeItem = new Forms.ToolStripMenuItem("关闭时最小化到托盘") { Name = "CloseToTray" };
+            closeItem.Click += (s,e) => SetCloseMode(closeToTray.IsChecked != true, true);
+            menu.Items.Add(closeItem);
+            menu.Items.Add(new Forms.ToolStripSeparator());
             var stopItem = menu.Items.Add("断开当前设备", null, (s,e) => { pending = null; Sink.Stop(); });
-            menu.Items.Add("退出", null, (s,e) => Window.Close());
+            menu.Items.Add("退出", null, (s,e) => Exit()).Name = "Exit";
             menu.Opening += (s,e) => {
                 RefreshLogin();
                 loginItem.Checked = atLogin.IsChecked == true;
                 stopItem.Enabled = Sink.Id != null;
                 autoItem.Checked = automatic.IsChecked == true;
+                closeItem.Checked = closeToTray.IsChecked == true;
             };
             tray = new Forms.NotifyIcon {
                 Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),

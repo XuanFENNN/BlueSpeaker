@@ -154,7 +154,8 @@ class Tests {
     static void Shot(Window w,string name) {
         w.UpdateLayout();
         var view = (FrameworkElement)w.Content;
-        var image = new RenderTargetBitmap(762,939,144,144,PixelFormats.Pbgra32);
+        var image = new RenderTargetBitmap((int)Math.Ceiling(w.Width*1.5),(int)Math.Ceiling(w.Height*1.5),
+            144,144,PixelFormats.Pbgra32);
         image.Render(view);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
@@ -168,7 +169,8 @@ class Tests {
             var login = new LoginShortcut(folder,Path.Combine(folder,"蓝牙 音箱","BlueSpeaker.exe"));
             TestShortcut(folder,login);
             var app = new Application();
-            PanelWindow ui = new PanelWindow(false,false,login);
+            var fake = new StubLink { IsOpen = true };
+            PanelWindow ui = new PanelWindow(false,false,login,null,id=>fake);
             var w = ui.Window;
             app.MainWindow=w;
             app.ShutdownMode=ShutdownMode.OnMainWindowClose;
@@ -209,19 +211,40 @@ class Tests {
                     toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
                     Verify(ui.Discovery.Visible && BluetoothVisibility.CanBeFound,"discovery checkbox restores request");
                     Verify(w.ActualWidth>480 && w.ActualHeight>590,"window dimensions");
+                    var closeToggle = (CheckBox)w.FindName("CloseToTray");
+                    Verify(closeToggle.IsChecked==true,"close to tray enabled by default");
+                    Verify(w.FindName("Guide") is Button && ui.TrayMenu.Items[1].Text=="连接指南",
+                        "connection guide accessible from app and tray");
                     // Only sample device labels may appear in the public documentation.
                     ((TextBlock)w.FindName("Computer")).Text="Studio-PC";
                     ((TextBlock)w.FindName("Output")).Text="扬声器 (High Definition Audio)";
                     ((StackPanel)w.FindName("Steps")).Visibility=Visibility.Visible;
                     ((ScrollViewer)w.FindName("SourceScroll")).Visibility=Visibility.Collapsed;
                     Shot(w,"quickstart");
+                    ui.Sink.Connect("demo");
+                    ((TextBlock)w.FindName("Computer")).Text="Studio-PC";
+                    ((TextBlock)w.FindName("Output")).Text="扬声器 (High Definition Audio)";
                     ((StackPanel)w.FindName("Steps")).Visibility=Visibility.Collapsed;
                     ((ScrollViewer)w.FindName("SourceScroll")).Visibility=Visibility.Visible;
                     var list=(StackPanel)w.FindName("SourceList");
                     list.Children.Clear();
-                    list.Children.Add(ui.SourceRow("demo","手机测试设备"));
+                    list.Children.Add(ui.SourceRow("demo","我的手机"));
+                    Shot(w,"connected");
                     list.Children.Add(ui.SourceRow("demo2","Tablet"));
                     Shot(w,"layout-test");
+                    var closeButton = (Button)w.FindName("Quit");
+                    closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Verify(!w.IsVisible && ui.TrayVisible && ui.Sink.State==Phase.Connected && !fake.Closed,
+                        "X hides the panel and preserves audio");
+                    ui.TrayMenu.Items[0].PerformClick();
+                    Verify(w.IsVisible && ui.Sink.State==Phase.Connected,"tray restores after X");
+                    ui.TrayMenu.Items["CloseToTray"].PerformClick();
+                    Verify(closeToggle.IsChecked==false,"tray and panel close setting stay in sync");
+                    closeToggle.IsChecked=true;
+                    closeToggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                    w.Close();
+                    Verify(!w.IsVisible && ui.TrayVisible,"system close also hides");
+                    ui.Restore();
                     w.WindowState=WindowState.Minimized;
                     await Task.Delay(200);
                     Verify(!w.IsVisible,"minimize to tray");
@@ -229,12 +252,30 @@ class Tests {
                     Verify(w.IsVisible && w.WindowState==WindowState.Normal,"restore");
                     var traySession = new PanelWindow(false,false,login);
                     traySession.Start(true);
-                    traySession.Window.Close();
+                    traySession.TrayMenu.Items["Exit"].PerformClick();
                     Verify(!traySession.TrayVisible && !traySession.Window.IsVisible,
                         "exit from tray before first restore releases resources");
+                    string prefs=Path.Combine(folder,"test-settings.txt");
+                    File.WriteAllLines(prefs,new[]{"1","sample","0"});
+                    var old = new PanelWindow(true,false,login,prefs);
+                    var oldToggle = (CheckBox)old.Window.FindName("CloseToTray");
+                    Verify(oldToggle.IsChecked==true && ((CheckBox)old.Window.FindName("Startup")).IsChecked==true &&
+                        ((CheckBox)old.Window.FindName("Auto")).IsChecked==false,"preserve preferences from v1.2");
+                    oldToggle.IsChecked=false;
+                    oldToggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                    old.Exit();
+                    var next = new PanelWindow(true,false,login,prefs);
+                    Verify(((CheckBox)next.Window.FindName("CloseToTray")).IsChecked==false &&
+                        File.ReadAllLines(prefs)[1]=="sample","remember close mode without losing device");
+                    next.Start(true);
+                    ((Button)next.Window.FindName("Quit")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Verify(!next.TrayVisible,"X exits when close to tray is disabled");
+                    File.Delete(prefs);
+                    ui.TrayMenu.Items["Exit"].PerformClick();
+                    Verify(!ui.TrayVisible && fake.Closed,"tray exit disposes audio even with close to tray on");
                     code=0;
                 } catch(Exception e) { Console.WriteLine(e); }
-                finally { w.Close(); }
+                finally { ui.Exit(); }
             };
             app.Run();
             Verify(!ui.TrayVisible,"closing disposes tray");
