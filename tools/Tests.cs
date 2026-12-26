@@ -50,6 +50,10 @@ class Tests {
             menu.Show(anchor,Forms.ToolStripDropDownDirection.AboveLeft);
             var first=menu.Bounds;
             Verify(initial==menu.Size && area.Contains(first),"tray menu pre-sized and inside work area");
+            if (area.Width>=334 && area.Height>=322)
+                Verify(first.Size==new Drawing.Size(326,314) && menu.Items[0].Font.Size==18 &&
+                    menu.Items["Exit"].Font.Size==19 && menu.Items[0].Font.Unit==Drawing.GraphicsUnit.Pixel,
+                    "first tray popup uses 100% pixel dimensions and fonts regardless of desktop DPI");
             menu.Close();
             menu.Show(anchor,Forms.ToolStripDropDownDirection.AboveLeft);
             Verify(menu.Bounds==first,"identical first and subsequent opening positions");
@@ -57,9 +61,19 @@ class Tests {
                 !((Forms.ToolStripMenuItem)menu.Items[4]).Checked &&
                 ((Forms.ToolStripMenuItem)menu.Items["CloseToTray"]).Checked &&
                 !menu.Items[7].Enabled,"tray checks and disconnect state reflect actual options");
-            foreach (float scale in new[]{1f,1.25f,1.5f,1.75f,2f}) {
-                menu.ApplyScale(scale);
+            var sizes=new Dictionary<Drawing.Size,Drawing.Size> {
+                {new Drawing.Size(1920,1040),new Drawing.Size(326,314)},
+                {new Drawing.Size(3840,2100),new Drawing.Size(326,314)},
+                {new Drawing.Size(269,600),new Drawing.Size(261,251)},
+                {new Drawing.Size(600,244),new Drawing.Size(245,236)},
+                {new Drawing.Size(334,322),new Drawing.Size(326,314)}
+            };
+            foreach (var size in sizes) {
+                menu.FitToWorkArea(size.Key);
                 menu.PerformLayout();
+                float scale=((TrayRenderer)menu.Renderer).Scale;
+                if (menu.Size!=size.Value)
+                    throw new Exception("Unexpected menu size "+menu.Size+" for "+size.Key);
                 var exit=menu.Items["Exit"];
                 exit.Select();
                 int bottom=0;
@@ -81,7 +95,7 @@ class Tests {
                         exit.Bounds.Left==menu.Width-exit.Bounds.Right && exit.Font.Bold &&
                         HasColor(bitmap,exit.Bounds,0x323a64) && HasColor(bitmap,exit.Bounds,0xb4c1ff) &&
                         HasColor(bitmap,menu.Items[3].Bounds,0x80e8c4) && !HasColor(bitmap,menu.Items[4].Bounds,0x80e8c4),
-                        "rounded menu, checkmarks and focus colors at "+(scale*100)+"%");
+                        "tray size, rounding, checkmarks and focus colors in "+size.Key);
                 }
             }
         } finally {

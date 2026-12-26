@@ -2,17 +2,15 @@ using System;
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace BlueSpeaker
 {
     // Keep the native NotifyIcon/ContextMenuStrip event and keyboard handling.
-    // Dimensions are measured in the same 96-dpi units as docs/tray.svg.
+    // Draw the guide's 100% layout in pixels, even on high-DPI screens.
     sealed class TrayMenu : ContextMenuStrip
     {
-        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point point, uint flags);
-        [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+        const int MenuWidth = 326, MenuHeight = 314;
 
         readonly TrayRenderer theme = new TrayRenderer();
         Font regular, bold;
@@ -40,17 +38,15 @@ namespace BlueSpeaker
 
         internal void PrepareForTray()
         {
-            var point = Cursor.Position;
-            var area = Screen.FromPoint(point).WorkingArea;
-            uint dx,dy;
-            float factor = GetDpiForMonitor(MonitorFromPoint(point, 2), 0, out dx, out dy) == 0 ? dx / 96f : 1f;
-            float fit = Math.Min((area.Width - 8) / 326f, (area.Height - 8) / 314f);
-            ApplyScale(Math.Max(0.25f, Math.Min(factor, fit)));
+            FitToWorkArea(Screen.FromPoint(Cursor.Position).WorkingArea.Size);
         }
 
-        internal void ApplyScale(float factor)
+        internal void FitToWorkArea(Size area)
         {
-            if (scale == factor && Width == theme.Px(326) && Height == theme.Px(314)) return;
+            // Only shrink if the menu would extend beyond the available desktop.
+            float fit = Math.Min((area.Width - 8f) / MenuWidth, (area.Height - 8f) / MenuHeight);
+            float factor = Math.Max(0.25f, Math.Min(1f, fit));
+            if (scale == factor && Width == theme.Px(MenuWidth) && Height == theme.Px(MenuHeight)) return;
             var oldRegular = regular;
             var oldBold = bold;
             if (scale != factor) {
@@ -60,7 +56,7 @@ namespace BlueSpeaker
             }
             SuspendLayout();
             try {
-                int left = theme.Px(12), width = theme.Px(326);
+                int left = theme.Px(12), width = theme.Px(MenuWidth);
                 int y = 12;
                 foreach (ToolStripItem item in Items) {
                     bool exit = item.Name == "Exit";
