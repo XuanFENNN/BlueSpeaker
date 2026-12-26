@@ -18,10 +18,13 @@ BlueSpeaker turns a Windows PC into a Bluetooth A2DP receiver. Pair from your ph
 
 ## 常用设置
 
+要让电脑登录后自动接收音频，请勾选窗口右下角的 **开机自启动**，并保留「允许手机搜索并自动接收」。登录 Windows 后软件会直接进入系统托盘，不弹出主窗口。点击托盘图标或双击程序即可打开窗口。
+
 | 选项 | 用途 |
 | --- | --- |
 | 允许手机搜索并自动接收 | 默认开启。附近设备可以搜索到本机，已配对设备可从手机端连接。 |
-| 启动时连接上次设备 | 可选。打开软件时由电脑主动连接上次使用的设备。 |
+| 启动时连接上次设备 | 打开软件时由电脑主动连接上次使用的设备，和开机自启动互相独立。 |
+| 开机自启动 | 默认关闭。可在窗口或托盘右键菜单切换，仅影响当前 Windows 用户。 |
 | 最小化 | 隐藏到系统托盘并继续接收。点击托盘图标或再次运行程序即可还原。 |
 | 退出 | 释放音频连接和软件申请的蓝牙可发现状态。 |
 
@@ -32,7 +35,9 @@ BlueSpeaker turns a Windows PC into a Bluetooth A2DP receiver. Pair from your ph
 - 已连接但没有声音时，检查手机的媒体输出、媒体音频开关、两端音量及电脑默认输出。若播放器暂停，请从手机恢复播放。
 - 仅接收媒体音频。蓝牙存在延迟，通话和麦克风不在支持范围内。
 
-软件将选项和上次连接的设备标识保存在 `%LOCALAPPDATA%\BlueSpeaker\settings.txt`。不录制音频，不设置开机自启。
+软件不录制音频。接收选项和上次连接的设备标识保存在 `%LOCALAPPDATA%\BlueSpeaker\settings.txt`。
+
+开启自启动会在当前用户的 Windows 启动文件夹创建 `BlueSpeaker.lnk`，指向当前程序并带有 `--tray` 参数。取消勾选即可移除。若移动了程序，请从新位置重新启用。可按 `Win + R` 输入 `shell:startup` 查看快捷方式。若登录后未运行，请检查 Windows「设置 → 应用 → 启动」中该项是否被禁用。
 
 ## 从源码构建
 
@@ -48,7 +53,7 @@ BlueSpeaker turns a Windows PC into a Bluetooth A2DP receiver. Pair from your ph
 .\build.ps1 -Stage -Test -Pack
 ```
 
-`-Stage` 将可执行文件输出到 `build`。测试涵盖连接、断线重连、设备切换和异常恢复，并在本机验证窗口、托盘和蓝牙状态。硬件测试要求开启经典蓝牙，会短暂申请可发现状态。测试不会主动连接真实手机。`-Pack` 在项目根目录生成包含程序、使用说明和许可的 `BlueSpeaker.zip`。
+`-Stage` 将可执行文件输出到 `build`。测试涵盖连接、断线重连、设备切换、异常恢复和静默启动。快捷方式测试使用临时目录，不更改用户的启动文件夹。硬件测试要求开启经典蓝牙，会短暂申请可发现状态。测试不会主动连接真实手机。`-Pack` 在项目根目录生成包含程序、使用说明和许可的 `BlueSpeaker.zip`。
 
 接收功能使用 Windows 的 [AudioPlaybackConnection](https://learn.microsoft.com/en-us/windows/apps/develop/media-playback/enable-remote-audio-playback) 和 [BluetoothEnableDiscovery](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/nf-bluetoothapis-bluetoothenablediscovery)。
 

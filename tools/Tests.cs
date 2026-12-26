@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
 using System.Threading.Tasks;
@@ -26,6 +27,23 @@ class StubLink : ILink {
 }
 
 class Tests {
+    static void TestShortcut(string folder, LoginShortcut login) {
+        Verify(!LoginShortcut.IsTrayLaunch(new string[0]),"manual launch shows panel");
+        Verify(LoginShortcut.IsTrayLaunch(new[]{"--tray"}),"startup argument selects tray");
+        Verify(!login.Enabled,"startup is opt-in");
+        login.Set(true);
+        Verify(login.Enabled,"startup link round trip with spaces and Chinese characters");
+        login.Set(true);
+        Verify(Directory.GetFiles(folder,"*.lnk").Length==1,"enabling twice creates one shortcut");
+        var moved = new LoginShortcut(folder,Path.Combine(folder,"moved","BlueSpeaker.exe"));
+        Verify(!moved.Enabled,"different installation detected");
+        moved.Set(false);
+        Verify(login.Enabled,"other copy cannot remove active shortcut");
+        moved.Set(true);
+        Verify(moved.Enabled && !login.Enabled,"explicit enable updates moved installation");
+        moved.Set(false);
+        Verify(!File.Exists(Path.Combine(folder,"BlueSpeaker.lnk")),"disable removes link");
+    }
     static void TestSpeaker() {
         DateTime now = DateTime.UtcNow;
         var links = new Dictionary<string,StubLink>();
@@ -146,22 +164,43 @@ class Tests {
         try {
             TestState().GetAwaiter().GetResult();
             TestSpeaker();
+            string folder = Path.GetFullPath(Path.Combine("build","登录 测试 "+Guid.NewGuid().ToString("N")));
+            var login = new LoginShortcut(folder,Path.Combine(folder,"蓝牙 音箱","BlueSpeaker.exe"));
+            TestShortcut(folder,login);
             var app = new Application();
-            PanelWindow ui = new PanelWindow(false,false);
+            PanelWindow ui = new PanelWindow(false,false,login);
             var w = ui.Window;
+            app.MainWindow=w;
+            app.ShutdownMode=ShutdownMode.OnMainWindowClose;
             w.ShowInTaskbar=false;
             w.ShowActivated=false;
             w.WindowStartupLocation=WindowStartupLocation.Manual;
             w.Left=-10000;w.Top=-10000;
             int code=1;
-            w.Loaded += async delegate {
+            bool wasShown=false;
+            w.IsVisibleChanged += delegate { if(w.IsVisible) wasShown=true; };
+            app.Startup += async delegate {
                 try {
+                    ui.Start(true);
                     for(int i=0;i<100 && (ui.Devices.Scanning || ui.Devices.Output.Contains("…"));i++) await Task.Delay(100);
                     await Task.Delay(300);
+                    Verify(ui.TrayVisible && !wasShown && !w.IsVisible && new WindowInteropHelper(w).Handle==IntPtr.Zero,
+                        "tray startup never creates or flashes a main window");
                     Console.WriteLine(ui.Devices.RadioStatus+" / sources="+ui.Devices.Sources.Count);
                     Verify(!ui.Devices.Scanning && ui.Devices.ScanError==null,"enumeration");
                     Console.WriteLine("Online audio sources: "+ui.Devices.Online().Count);
                     Verify(ui.Discovery.Visible && BluetoothVisibility.CanBeFound && BluetoothVisibility.CanConnect,"local radio discoverable and connectable");
+                    ui.Restore();
+                    await Task.Delay(150);
+                    Verify(w.IsVisible && w.IsLoaded && ui.TrayVisible,"first manual restore from silent startup");
+                    var loginToggle=(CheckBox)w.FindName("AtLogin");
+                    var reconnect=(CheckBox)w.FindName("Startup");
+                    loginToggle.IsChecked=true;
+                    loginToggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                    Verify(login.Enabled && loginToggle.IsChecked==true && reconnect.IsChecked!=true,"startup independent of reconnect");
+                    loginToggle.IsChecked=false;
+                    loginToggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                    Verify(!login.Enabled && loginToggle.IsChecked==false,"unchecking removes only test shortcut");
                     var toggle = (CheckBox)w.FindName("Auto");
                     toggle.IsChecked=false;
                     toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
@@ -188,11 +227,18 @@ class Tests {
                     Verify(!w.IsVisible,"minimize to tray");
                     ui.Restore();
                     Verify(w.IsVisible && w.WindowState==WindowState.Normal,"restore");
+                    var traySession = new PanelWindow(false,false,login);
+                    traySession.Start(true);
+                    traySession.Window.Close();
+                    Verify(!traySession.TrayVisible && !traySession.Window.IsVisible,
+                        "exit from tray before first restore releases resources");
                     code=0;
                 } catch(Exception e) { Console.WriteLine(e); }
                 finally { w.Close(); }
             };
-            app.Run(w);
+            app.Run();
+            Verify(!ui.TrayVisible,"closing disposes tray");
+            if (Directory.Exists(folder)) Directory.Delete(folder);
             return code;
         } catch(Exception e) { Console.WriteLine(e); return 1; }
     }

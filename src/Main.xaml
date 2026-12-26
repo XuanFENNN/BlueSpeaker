@@ -178,12 +178,19 @@
             </ControlTemplate.Triggers>
           </ControlTemplate>
       </Grid.Resources>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
       <CheckBox x:Name="Auto" Template="{StaticResource tick}" Content="允许手机搜索并自动接收" VerticalAlignment="Center"
                 HorizontalAlignment="Left" Cursor="Hand" Foreground="#B4BCCF" FontSize="12"
                 ToolTip="运行期间附近的设备可以搜到本机，已配对设备可主动连接。最小化后仍然生效。"/>
-      <CheckBox x:Name="Startup" Template="{StaticResource tick}" Content="启动时连接上次设备" VerticalAlignment="Center"
+      <CheckBox Grid.Column="2" x:Name="Startup" Template="{StaticResource tick}" Content="启动时连接上次设备" VerticalAlignment="Center"
                 HorizontalAlignment="Right" Cursor="Hand" Foreground="#B4BCCF" FontSize="12"
                 ToolTip="打开软件时由电脑主动连接上次的设备。手机主动连接无需勾选此项。"/>
+      <CheckBox Grid.Column="4" x:Name="AtLogin" Template="{StaticResource tick}" Content="开机自启动" VerticalAlignment="Center"
+                HorizontalAlignment="Right" Cursor="Hand" Foreground="#B4BCCF" FontSize="12"/>
     </Grid>
   </Grid>
   </Viewbox>

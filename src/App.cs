@@ -17,31 +17,38 @@ using Shape = System.Windows.Shapes.Path;
 
 [assembly: AssemblyTitle("蓝牙音箱")]
 [assembly: AssemblyProduct("BlueSpeaker")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 namespace BlueSpeaker
 {
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            bool trayOnly = LoginShortcut.IsTrayLaunch(args);
             if (Environment.OSVersion.Version.Build < 19041 || !Environment.Is64BitOperatingSystem) {
-                MessageBox.Show("需要 64 位 Windows 10 版本 2004 或更高版本。", "蓝牙音箱");
+                if (!trayOnly) MessageBox.Show("需要 64 位 Windows 10 版本 2004 或更高版本。", "蓝牙音箱");
                 return;
             }
             bool first;
             using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\BlueSpeaker.64018507", out first))
             {
-                if (!first) { signal.Set(); return; }
+                if (!first) {
+                    if (!trayOnly) signal.Set();
+                    return;
+                }
                 try {
                     var app = new Application();
                     var ui = new PanelWindow();
+                    app.MainWindow = ui.Window;
+                    app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                    app.Startup += (sender, e) => ui.Start(trayOnly);
                     var registration = ThreadPool.RegisterWaitForSingleObject(signal, (o,timeout) =>
                         ui.Window.Dispatcher.BeginInvoke(new Action(ui.Restore)), null, Timeout.Infinite, false);
-                    app.Run(ui.Window);
-                    registration.Unregister(null);
+                    try { app.Run(); }
+                    finally { registration.Unregister(null); }
                 } catch (Exception ex) {
-                    MessageBox.Show(ex.GetBaseException().Message, "蓝牙音箱无法运行");
+                    if (!trayOnly) MessageBox.Show(ex.GetBaseException().Message, "蓝牙音箱无法运行");
                 }
             }
         }
@@ -84,7 +91,8 @@ namespace BlueSpeaker
         internal readonly Speaker Sink;
         internal readonly BluetoothVisibility Discovery = new BluetoothVisibility();
         readonly DispatcherTimer timer = new DispatcherTimer();
-        readonly CheckBox automatic, startup;
+        readonly CheckBox automatic, startup, atLogin;
+        readonly LoginShortcut login;
         readonly bool usePreferences, allowAudio;
         Forms.NotifyIcon tray;
         bool closing;
@@ -93,8 +101,10 @@ namespace BlueSpeaker
         T Find<T>(string name) where T:FrameworkElement { return (T)Window.FindName(name); }
         static Brush ColorBrush(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
 
-        public PanelWindow(bool usePreferences = true, bool allowAudio = true)
+        public PanelWindow(bool usePreferences = true, bool allowAudio = true, LoginShortcut login = null)
         {
+            this.login = login ?? new LoginShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup,
+                Environment.SpecialFolderOption.DoNotVerify), Assembly.GetExecutingAssembly().Location);
             this.usePreferences = usePreferences;
             this.allowAudio = allowAudio;
             using (var input = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
@@ -107,6 +117,9 @@ namespace BlueSpeaker
             DrawWaves();
             automatic = Find<CheckBox>("Auto");
             startup = Find<CheckBox>("Startup");
+            atLogin = Find<CheckBox>("AtLogin");
+            atLogin.Click += delegate { SetLogin(atLogin.IsChecked == true); };
+            RefreshLogin();
             automatic.IsChecked = true;
             try {
                 if (usePreferences && File.Exists(preferences)) {
@@ -142,19 +155,17 @@ namespace BlueSpeaker
                 }
                 Render();
             };
-            Window.Loaded += async delegate {
-                SetupTray();
+            timer.Interval = TimeSpan.FromSeconds(4);
+            timer.Tick += async (s,e) => {
                 await Devices.Check();
-                timer.Interval = TimeSpan.FromSeconds(4);
-                timer.Tick += async (s,e) => {
-                    await Devices.Check();
-                    if (closing) return;
-                    if (Discovery.SetEnabled(automatic.IsChecked == true && Devices.Available)) Render();
-                    Sink.Tick();
-                };
-                if (!closing) timer.Start();
+                if (closing) return;
+                if (Discovery.SetEnabled(automatic.IsChecked == true && Devices.Available)) Render();
+                Sink.Tick();
             };
-            Window.Activated += async delegate { if (timer.IsEnabled) await Devices.Check(); };
+            Window.Activated += async delegate {
+                RefreshLogin();
+                if (timer.IsEnabled) await Devices.Check();
+            };
             Window.StateChanged += delegate {
                 if (Window.WindowState == WindowState.Minimized && tray != null) Window.Hide();
             };
@@ -168,6 +179,32 @@ namespace BlueSpeaker
             };
             Render();
         }
+        internal bool TrayVisible { get { return tray != null && tray.Visible; } }
+        // Start receiving even when WPF never creates a main window handle.
+        internal async void Start(bool trayOnly) {
+            if (closing || tray != null) return;
+            SetupTray();
+            if (!trayOnly) Window.Show();
+            timer.Start();
+            await Devices.Check();
+        }
+        void RefreshLogin() {
+            try {
+                atLogin.IsChecked = login.Enabled;
+                atLogin.ToolTip = "登录 Windows 时直接进入系统托盘，不弹出主窗口。";
+            } catch (Exception e) {
+                atLogin.IsChecked = false;
+                atLogin.ToolTip = "无法读取启动快捷方式。" + e.Message;
+            }
+        }
+        void SetLogin(bool enabled) {
+            try { login.Set(enabled); }
+            catch (Exception e) {
+                MessageBox.Show("无法更改开机自启动设置。\n" + e.Message, "蓝牙音箱",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            RefreshLogin();
+        }
         void Settings(string name) {
             try { Process.Start(new ProcessStartInfo("ms-settings:" + name) { UseShellExecute = true }); }
             catch (Exception) { MessageBox.Show(Window, "请按 Win + I，手动打开 Windows 设置。", "无法打开设置"); }
@@ -178,7 +215,9 @@ namespace BlueSpeaker
                 Directory.CreateDirectory(Path.GetDirectoryName(preferences));
                 File.WriteAllLines(preferences, new[] { startup.IsChecked == true ? "1" : "0", last ?? "",
                     automatic.IsChecked == true ? "1" : "0" });
-            } catch (Exception) { MessageBox.Show(Window, "无法保存偏好，本次连接仍可使用。", "蓝牙音箱"); }
+            } catch (Exception) {
+                if (Window.IsVisible) MessageBox.Show(Window, "无法保存偏好，本次连接仍可使用。", "蓝牙音箱");
+            }
         }
         void SetupTray() {
             var menu = new Forms.ContextMenuStrip();
@@ -186,9 +225,14 @@ namespace BlueSpeaker
             var autoItem = new Forms.ToolStripMenuItem("允许手机搜索并自动接收");
             autoItem.Click += (s,e) => ToggleAutomatic(automatic.IsChecked != true);
             menu.Items.Add(autoItem);
+            var loginItem = new Forms.ToolStripMenuItem("开机自启动");
+            loginItem.Click += (s,e) => SetLogin(!loginItem.Checked);
+            menu.Items.Add(loginItem);
             var stopItem = menu.Items.Add("断开当前设备", null, (s,e) => { pending = null; Sink.Stop(); });
             menu.Items.Add("退出", null, (s,e) => Window.Close());
             menu.Opening += (s,e) => {
+                RefreshLogin();
+                loginItem.Checked = atLogin.IsChecked == true;
                 stopItem.Enabled = Sink.Id != null;
                 autoItem.Checked = automatic.IsChecked == true;
             };
